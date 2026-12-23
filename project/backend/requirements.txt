@@ -20,6 +20,7 @@ pytest>=8.3.0,<9.0.0
 pymupdf>=1.25.0,<2.0.0
 pdfplumber>=0.11.4,<1.0.0
 pillow>=11.0.0
+psycopg[binary]
 
 # Phase 4 — Semantic Similarity, Clustering & Search
 numpy>=2.1.0,<3.0.0
