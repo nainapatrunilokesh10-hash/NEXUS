@@ -11,6 +11,7 @@ from app.models.enums import ConfidenceLevel, EpistemicType, RelationshipType
 from app.models.intelligence import PaperRelationship
 from app.models.paper import ResearchPaper
 from app.schemas.comparison import (
+    AspectCoverageItem,
     ComparisonMatrixRow,
     ConflictCandidate,
     CrossPaperComparisonResponse,
@@ -121,7 +122,59 @@ def _detect_repeated_limitations(papers: Sequence[ResearchPaper]) -> List[Repeat
     return candidates
 
 
+_NEGATED_NEGATIVE_RE = re.compile(
+    r"\b(?:does not|did not|do not|no|not|without)\s+(?:significantly\s+)?(?:degrade|fail|underperform|worsen|worse)\b",
+    re.IGNORECASE,
+)
+_NEGATED_POSITIVE_RE = re.compile(
+    r"\b(?:does not|did not|do not|no|not|fails?\s+to|unable\s+to)\s+(?:significantly\s+)?(?:outperform|improve|better|superior)\b",
+    re.IGNORECASE,
+)
+
+_ASPECT_DEFINITIONS: Sequence[Tuple[str, str]] = (
+    ("research_problem", "Research Problem"),
+    ("research_objective", "Research Objective"),
+    ("methodology", "Methodology"),
+    ("algorithms", "Algorithms & Models"),
+    ("datasets", "Datasets & Benchmarks"),
+    ("experimental_setup", "Experimental Setup"),
+    ("evaluation_metrics", "Evaluation Metrics"),
+    ("results_summary", "Results Summary"),
+    ("key_findings", "Key Findings"),
+    ("limitations", "Limitations"),
+    ("future_directions", "Future Directions"),
+    ("topics", "Research Topics"),
+)
+
+ASPECT_MEANINGS: Dict[str, str] = {
+    "research_problem": "Defines the core scientific issue or bottleneck each study addresses; comparing it shows whether the papers solve the same problem.",
+    "research_objective": "Captures the stated goal or hypothesis of the study; comparing it clarifies alignment in research intent.",
+    "methodology": "Describes the overarching research design or modeling strategy; comparing it highlights differences in experimental approach.",
+    "methodologies": "Lists canonical research methodologies detected across papers; comparing them shows shared versus unique study designs.",
+    "algorithms": "Lists specific models, architectures, or algorithms used; comparing them reveals technical overlap and architectural novelty.",
+    "datasets": "Lists datasets or benchmarks evaluated on; comparing them indicates whether performance metrics are directly comparable.",
+    "experimental_setup": "Summarizes training, validation, and baseline configuration; comparing it reveals fairness and reproducibility differences.",
+    "evaluation_metrics": "Lists quantitative metrics used to measure performance; comparing them shows whether results use the same evaluation yardstick.",
+    "results_summary": "Condenses primary experimental outcomes; comparing it contrasts overall effectiveness across studies.",
+    "key_findings": "Enumerates core takeaways reported by authors; comparing them surfaces reinforcing evidence or divergent claims.",
+    "limitations": "Documents constraints, assumptions, and weaknesses; comparing them exposes recurring field-wide gaps.",
+    "future_directions": "Identifies open questions proposed by authors; comparing them guides follow-up research priorities.",
+    "topics": "Classifies high-level research domains; comparing them verifies thematic relevance across papers.",
+}
+
+
 def _polarity(text: str) -> int:
+    """Return +1 (positive), -1 (negative), or 0 (neutral/mixed) with negation awareness."""
+    # Check negated phrases first so "does not degrade" isn't misread as negative
+    if _NEGATED_POSITIVE_RE.search(text):
+        return -1
+    if _NEGATED_NEGATIVE_RE.search(text):
+        cleaned = _NEGATED_NEGATIVE_RE.sub("", text)
+        pos = bool(_POSITIVE_POLARITY_RE.search(cleaned))
+        neg = bool(_NEGATIVE_POLARITY_RE.search(cleaned))
+        if neg and not pos:
+            return -1
+        return 1 if pos else 0
     pos = bool(_POSITIVE_POLARITY_RE.search(text))
     neg = bool(_NEGATIVE_POLARITY_RE.search(text))
     if pos and not neg:
@@ -129,6 +182,58 @@ def _polarity(text: str) -> int:
     if neg and not pos:
         return -1
     return 0
+
+
+def _paper_aspect_presence(paper: ResearchPaper) -> Dict[str, bool]:
+    """Check presence of all 12 core research aspects for completeness auditing."""
+    dna = paper.dna
+    return {
+        "research_problem": bool(dna and dna.research_problem),
+        "research_objective": bool(dna and dna.research_objective),
+        "methodology": bool((dna and dna.methodology) or paper.methodologies),
+        "algorithms": bool((dna and dna.algorithms) or paper.algorithms),
+        "datasets": bool((dna and dna.datasets) or paper.datasets),
+        "experimental_setup": bool(dna and dna.experimental_setup),
+        "evaluation_metrics": bool(dna and dna.evaluation_metrics),
+        "results_summary": bool(dna and dna.results_summary),
+        "key_findings": bool(dna and dna.key_findings),
+        "limitations": bool(dna and dna.limitations),
+        "future_directions": bool(dna and dna.future_directions),
+        "topics": bool(paper.topics),
+    }
+
+
+def compute_paper_completeness(paper: ResearchPaper) -> Tuple[float, List[str]]:
+    """Return (completeness_pct, missing_aspect_keys) across all 12 research aspects."""
+    presence = _paper_aspect_presence(paper)
+    missing = [key for key, _label in _ASPECT_DEFINITIONS if not presence.get(key, False)]
+    total = len(_ASPECT_DEFINITIONS)
+    covered = total - len(missing)
+    return round((covered / total) * 100.0, 1), missing
+
+
+def _build_aspect_coverage(papers: Sequence[ResearchPaper]) -> List[AspectCoverageItem]:
+    """Build corpus-wide aspect coverage report across all 12 core dimensions."""
+    total = len(papers)
+    if total == 0:
+        return []
+    presence_by_paper = [(p.id, _paper_aspect_presence(p)) for p in papers]
+    items: List[AspectCoverageItem] = []
+    for key, label in _ASPECT_DEFINITIONS:
+        missing_ids = [pid for pid, pres in presence_by_paper if not pres.get(key, False)]
+        covered = total - len(missing_ids)
+        items.append(
+            AspectCoverageItem(
+                aspect=key,
+                label=label,
+                covered_count=covered,
+                total_papers=total,
+                coverage_pct=round((covered / total) * 100.0, 1),
+                meaning=ASPECT_MEANINGS.get(key, ""),
+                missing_paper_ids=missing_ids,
+            )
+        )
+    return items
 
 
 def _detect_conflict_candidates(
@@ -162,9 +267,10 @@ def _detect_conflict_candidates(
             shared_metrics = {m.lower() for m in p_a.dna.evaluation_metrics} & {
                 m.lower() for m in p_b.dna.evaluation_metrics
             }
-            shared_context = sorted(shared_algs | shared_ds | shared_metrics)
-            if not shared_context:
+            # Require at least one shared algorithm OR shared dataset (never flag on generic metric name alone)
+            if not (shared_algs or shared_ds):
                 continue
+            shared_context = sorted(shared_algs | shared_ds | shared_metrics)
 
             claims_a = list(p_a.dna.key_findings) + list(p_a.dna.limitations)
             claims_b = list(p_b.dna.key_findings) + list(p_b.dna.limitations)
@@ -234,23 +340,32 @@ def build_cross_paper_comparison(
 
     run_info, papers, vectors, sim_matrix, vocab = compute_and_store_embeddings(db, user_id, paper_ids)
 
-    matrix_rows = [
-        ComparisonMatrixRow(
-            paper_id=p.id,
-            title=_display_title(p),
-            publication_year=p.publication_year,
-            extraction_mode=p.extraction_mode,
-            methodologies=[m.name for m in p.methodologies],
-            algorithms=list(p.dna.algorithms) if p.dna else [a.name for a in p.algorithms],
-            datasets=list(p.dna.datasets) if p.dna else [d.name for d in p.datasets],
-            evaluation_metrics=list(p.dna.evaluation_metrics) if p.dna else [],
-            topics=[t.name for t in p.topics],
-            research_objective=p.dna.research_objective if p.dna else None,
-            key_findings=list(p.dna.key_findings) if p.dna else [],
-            limitations=list(p.dna.limitations) if p.dna else [],
+    matrix_rows = []
+    for p in papers:
+        completeness_score, missing_fields = compute_paper_completeness(p)
+        matrix_rows.append(
+            ComparisonMatrixRow(
+                paper_id=p.id,
+                title=_display_title(p),
+                publication_year=p.publication_year,
+                extraction_mode=p.extraction_mode,
+                methodologies=[m.name for m in p.methodologies],
+                algorithms=list(p.dna.algorithms) if p.dna else [a.name for a in p.algorithms],
+                datasets=list(p.dna.datasets) if p.dna else [d.name for d in p.datasets],
+                evaluation_metrics=list(p.dna.evaluation_metrics) if p.dna else [],
+                topics=[t.name for t in p.topics],
+                research_problem=p.dna.research_problem if p.dna else None,
+                research_objective=p.dna.research_objective if p.dna else None,
+                methodology=p.dna.methodology if p.dna else None,
+                experimental_setup=p.dna.experimental_setup if p.dna else None,
+                results_summary=p.dna.results_summary if p.dna else None,
+                key_findings=list(p.dna.key_findings) if p.dna else [],
+                limitations=list(p.dna.limitations) if p.dna else [],
+                future_directions=list(p.dna.future_directions) if p.dna else [],
+                missing_fields=missing_fields,
+                completeness_score=completeness_score,
+            )
         )
-        for p in papers
-    ]
 
     backend = run_info.backend
     clusters = build_topic_clusters(papers, vectors, vocab)
@@ -268,6 +383,7 @@ def build_cross_paper_comparison(
 
     repeated_limitations = _detect_repeated_limitations(papers)
     conflict_candidates = _detect_conflict_candidates(db, papers)
+    aspect_coverage = _build_aspect_coverage(papers)
 
     return CrossPaperComparisonResponse(
         papers_analyzed=len(papers),
@@ -286,10 +402,11 @@ def build_cross_paper_comparison(
         topic_frequency=_compute_entity_frequency(papers, lambda p: [t.name for t in p.topics]),
         repeated_limitations=repeated_limitations,
         conflict_candidates=conflict_candidates,
+        aspect_coverage=aspect_coverage,
         similarity_matrix=similarity_response,
         epistemic_note=(
-            f"All counts, similarity scores, and patterns are computed strictly across your "
-            f"{len(papers)} uploaded paper(s). Conflict candidates are heuristic AI interpretations "
+            f"All counts, similarity scores, aspect coverage metrics, and patterns are computed strictly across your "
+            f"{len(papers)} uploaded paper(s). Conflict candidates are negation-aware AI interpretations "
             "requiring human verification."
         ),
     )

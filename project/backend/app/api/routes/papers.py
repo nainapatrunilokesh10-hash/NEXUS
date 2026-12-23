@@ -1,5 +1,6 @@
 """Multi-PDF upload, paper library CRUD, status polling, and reprocessing routes."""
 
+import logging
 from typing import List
 
 from fastapi import APIRouter, Depends, File, Query, UploadFile, status
@@ -20,6 +21,8 @@ from app.schemas.paper import (
     PaperSummaryResponse,
     PaperUploadItemResult,
 )
+from app.services.external_research_service import auto_compare_with_existing
+from app.services.extraction_service import analyze_paper_science
 from app.services.pdf_service import (
     delete_user_paper,
     get_user_paper,
@@ -28,6 +31,7 @@ from app.services.pdf_service import (
     process_paper_ingestion,
 )
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/papers", tags=["Research Papers"])
 
 
@@ -68,8 +72,21 @@ async def upload_papers(
             raw_filename=upload.filename,
             content=content,
         )
+        auto_analysis_completed = False
+        auto_compared_count = 0
+        auto_compare_summary: str | None = None
+
         if outcome == "uploaded":
             uploaded_count += 1
+            if paper is not None and settings.AUTO_COMPARE_ON_UPLOAD and paper.sections:
+                try:
+                    paper = analyze_paper_science(db, paper)
+                    auto_analysis_completed = True
+                    cmp_result = auto_compare_with_existing(db, current_user.id, paper.id)
+                    auto_compared_count = cmp_result.existing_papers_count
+                    auto_compare_summary = cmp_result.overall_summary
+                except Exception as exc:
+                    logger.warning("Auto-compare after upload failed for paper_id=%s: %s", paper.id, exc)
         elif outcome == "duplicate":
             duplicate_count += 1
         elif outcome == "rejected":
@@ -87,6 +104,9 @@ async def upload_papers(
                 status=paper.status if paper is not None else None,
                 page_count=paper.page_count if paper is not None else None,
                 section_count=len(paper.sections) if paper is not None and outcome == "uploaded" else None,
+                auto_analysis_completed=auto_analysis_completed,
+                auto_compared_count=auto_compared_count,
+                auto_compare_summary=auto_compare_summary,
             )
         )
 

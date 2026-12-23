@@ -82,6 +82,9 @@ class PaperUploadItemResult(BaseModel):
     status: ProcessingStatus | None = None
     page_count: int | None = None
     section_count: int | None = None
+    auto_analysis_completed: bool = False
+    auto_compared_count: int = 0
+    auto_compare_summary: str | None = None
 
 
 class BatchUploadResponse(BaseModel):

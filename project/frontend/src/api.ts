@@ -1,4 +1,5 @@
 import type {
+  AutoCompareResponse,
   BatchUploadResponse,
   CrossPaperComparisonResponse,
   DNACompareResponse,
@@ -6,7 +7,9 @@ import type {
   EvidenceListResponse,
   GraphNeighborhoodResponse,
   HealthResponse,
+  IntegrationStatusResponse,
   KnowledgeGraphResponse,
+  LatestPapersCompareResponse,
   OpportunityDiscoveryResponse,
   PaperAnalysisResponse,
   PaperDetail,
@@ -145,6 +148,48 @@ export const api = {
     return request<BatchUploadResponse>('/papers/upload', { method: 'POST', body: form });
   },
 
+  generatePdfFromImages: async (
+    files: File[],
+    options: {
+      pageSize: 'original' | 'a4' | 'letter';
+      orientation: 'auto' | 'portrait' | 'landscape';
+      outputFilename: string;
+    },
+  ): Promise<{ blob: Blob; filename: string; pageCount: number }> => {
+    const token = getStoredToken();
+    const headers = new Headers();
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+
+    const form = new FormData();
+    files.forEach((file) => form.append('files', file));
+    form.append('page_size', options.pageSize);
+    form.append('orientation', options.orientation);
+    form.append('output_filename', options.outputFilename || 'generated-document.pdf');
+
+    const res = await fetch(`${API_BASE}/pdf-generator/convert`, {
+      method: 'POST',
+      headers,
+      body: form,
+    });
+    if (!res.ok) {
+      let msg = `PDF generation failed with status ${res.status}.`;
+      try {
+        const errData = (await res.json()) as { error?: { message?: string } };
+        if (errData?.error?.message) msg = errData.error.message;
+      } catch {
+        // ignore parse errors
+      }
+      throw new ApiError(msg, res.status);
+    }
+
+    const blob = await res.blob();
+    const disposition = res.headers.get('Content-Disposition') || '';
+    const match = disposition.match(/filename="?([^"]+)"?/i);
+    const filename = match ? match[1] : options.outputFilename || 'generated-document.pdf';
+    const pageCount = Number(res.headers.get('X-Page-Count') || files.length);
+    return { blob, filename, pageCount };
+  },
+
   getPaper: (paperId: number) => request<PaperDetail>(`/papers/${paperId}`),
 
   reprocessPaper: (paperId: number) =>
@@ -189,6 +234,23 @@ export const api = {
   compareCorpus: (paperIds?: number[]) => {
     const qs = paperIds && paperIds.length > 0 ? `?paper_ids=${paperIds.join(',')}` : '';
     return request<CrossPaperComparisonResponse>(`/analysis/compare${qs}`);
+  },
+
+  getIntegrations: () =>
+    request<IntegrationStatusResponse>('/analysis/integrations'),
+
+  autoComparePaper: (paperId: number) =>
+    request<AutoCompareResponse>(`/papers/${paperId}/auto-compare`, { method: 'POST' }),
+
+  compareWithLatest: (paperId: number, maxDays = 60, limit = 5, query?: string) => {
+    const qs = new URLSearchParams({
+      max_days: String(Math.min(60, Math.max(1, maxDays))),
+      limit: String(limit),
+    });
+    if (query?.trim()) qs.set('query', query.trim());
+    return request<LatestPapersCompareResponse>(`/papers/${paperId}/compare-latest?${qs.toString()}`, {
+      method: 'POST',
+    });
   },
 
   search: (query: string, topK = 10) =>

@@ -17,6 +17,7 @@ from app.schemas.dna import (
     ResearchDNAResponse,
 )
 from app.schemas.paper import PaperSummaryResponse
+from app.services.comparison_service import ASPECT_MEANINGS, compute_paper_completeness
 from app.services.extraction_service import analyze_paper_science, normalize_entity_name
 from app.services.pdf_service import get_user_paper
 
@@ -94,6 +95,16 @@ def _diff_list_field(
     common_norms = set.intersection(*normalized_sets) if normalized_sets else set()
     common_items = sorted(display_lookup[n] for n in common_norms)
 
+    partial_overlaps: Dict[str, List[int]] = {}
+    if len(papers) > 2:
+        norm_to_pids: Dict[str, List[int]] = {}
+        for paper, own_set in zip(papers, normalized_sets):
+            for norm in own_set:
+                norm_to_pids.setdefault(norm, []).append(paper.id)
+        for norm, pids in sorted(norm_to_pids.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+            if 2 <= len(pids) < len(papers):
+                partial_overlaps[display_lookup[norm]] = sorted(pids)
+
     unique_by_paper: Dict[str, List[str]] = {}
     for paper, own_set in zip(papers, normalized_sets):
         others_union: Set[str] = set()
@@ -106,8 +117,10 @@ def _diff_list_field(
     return DNACompareFieldDiff(
         field_name=field_name,
         field_type="list",
+        meaning=ASPECT_MEANINGS.get(field_name, ""),
         values_by_paper=values_by_paper,
         common_items=common_items,
+        partial_overlaps=partial_overlaps,
         unique_by_paper=unique_by_paper,
         coverage_count=len(papers) - len(missing_ids),
         missing_paper_ids=missing_ids,
@@ -129,6 +142,7 @@ def _diff_text_field(
     return DNACompareFieldDiff(
         field_name=field_name,
         field_type="text",
+        meaning=ASPECT_MEANINGS.get(field_name, ""),
         values_by_paper=values_by_paper,
         common_items=[],
         unique_by_paper={},
@@ -171,7 +185,7 @@ def compare_paper_dna(db: Session, user_id: int, paper_ids: List[int]) -> DNACom
         "topics", ordered_papers, lambda p: [t.name for t in p.topics]
     )
 
-    field_diffs = [
+    all_field_diffs = [
         _diff_text_field("research_problem", ordered_papers, lambda p: p.dna.research_problem if p.dna else None),
         _diff_text_field("research_objective", ordered_papers, lambda p: p.dna.research_objective if p.dna else None),
         _diff_text_field("methodology", ordered_papers, lambda p: p.dna.methodology if p.dna else None),
@@ -180,10 +194,22 @@ def compare_paper_dna(db: Session, user_id: int, paper_ids: List[int]) -> DNACom
         ds_diff,
         _diff_text_field("experimental_setup", ordered_papers, lambda p: p.dna.experimental_setup if p.dna else None),
         metric_diff,
+        _diff_text_field("results_summary", ordered_papers, lambda p: p.dna.results_summary if p.dna else None),
         _diff_list_field("key_findings", ordered_papers, lambda p: p.dna.key_findings if p.dna else []),
         _diff_list_field("limitations", ordered_papers, lambda p: p.dna.limitations if p.dna else []),
         _diff_list_field("future_directions", ordered_papers, lambda p: p.dna.future_directions if p.dna else []),
+        topic_diff,
     ]
+
+    # Do not display completely empty/null comparison dimensions in field_diffs
+    field_diffs = [d for d in all_field_diffs if d.coverage_count > 0]
+    omitted_empty_fields = [d.field_name for d in all_field_diffs if d.coverage_count == 0]
+
+    # Use the SAME canonical 12-aspect completeness formula as the Comparison Matrix
+    completeness_by_paper: Dict[str, float] = {}
+    for p in ordered_papers:
+        score, _missing = compute_paper_completeness(p)
+        completeness_by_paper[str(p.id)] = score
 
     return DNACompareResponse(
         papers=[PaperSummaryResponse.model_validate(p) for p in ordered_papers],
@@ -193,9 +219,18 @@ def compare_paper_dna(db: Session, user_id: int, paper_ids: List[int]) -> DNACom
         shared_methodologies=method_diff.common_items,
         shared_topics=topic_diff.common_items,
         field_diffs=field_diffs,
+        omitted_empty_fields=omitted_empty_fields,
+        completeness_by_paper=completeness_by_paper,
+        completeness_formula="Covered canonical aspects out of 12 × 100 (matches Comparison Matrix exactly).",
         epistemic_type=EpistemicType.CROSS_PAPER_PATTERN,
         note=(
-            f"Comparison computed strictly across the {len(ordered_papers)} selected uploaded paper(s). "
-            "Missing items mean they were not extracted from that source, not necessarily absent from the literature."
+            f"Showing {len(field_diffs)} valid non-empty comparison dimension(s) across the {len(ordered_papers)} "
+            f"selected uploaded paper(s)"
+            + (
+                f" ({len(omitted_empty_fields)} empty dimension(s) omitted)."
+                if omitted_empty_fields
+                else "."
+            )
+            + " Completeness percentages use the exact canonical 12-aspect denominator."
         ),
     )

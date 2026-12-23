@@ -188,11 +188,17 @@ export function DashboardView({ papers, onRefreshPapers, onNavigate }: Props) {
       </div>
 
       <div className="card" style={{ marginTop: 16 }}>
-        <div className="row" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
+        <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
           <h3 style={{ margin: 0 }}>Recent Papers</h3>
           <button className="btn btn-sm" onClick={() => onNavigate('papers')}>
             Manage All
           </button>
+        </div>
+        <div className="muted small" style={{ marginBottom: 10 }}>
+          <strong>Extraction Mode (Mode):</strong> shows <em>how</em> each paper&apos;s Research DNA fields were extracted —{' '}
+          <code>heuristic</code> (deterministic local rule-based extraction),{' '}
+          <code>llm</code> (AI model extraction when <code>LLM_PROVIDER</code> is configured), or{' '}
+          <code>pending</code> (not yet analyzed).
         </div>
         {papers.length === 0 ? (
           <div className="empty-state">
@@ -206,18 +212,33 @@ export function DashboardView({ papers, onRefreshPapers, onNavigate }: Props) {
                   <th>Title</th>
                   <th>Pages</th>
                   <th>Status</th>
-                  <th>Mode</th>
+                  <th title="Engine used to extract Research DNA fields: heuristic (local rules), llm (configured AI provider), or pending (not analyzed yet).">
+                    Extraction Mode
+                  </th>
                 </tr>
               </thead>
               <tbody>
-                {papers.slice(0, 6).map((p) => (
-                  <tr key={p.id}>
-                    <td>{p.title || p.original_filename}</td>
-                    <td>{p.page_count}</td>
-                    <td><StatusBadge status={p.status} /></td>
-                    <td><span className="badge badge-neutral">{p.extraction_mode || 'pending'}</span></td>
-                  </tr>
-                ))}
+                {papers.slice(0, 6).map((p) => {
+                  const mode = p.extraction_mode || 'pending';
+                  const modeMeaning =
+                    mode === 'llm'
+                      ? 'Extracted using configured LLM provider'
+                      : mode === 'heuristic'
+                        ? 'Extracted using deterministic local rule-based NLP'
+                        : 'Analysis not yet run for this paper';
+                  return (
+                    <tr key={p.id}>
+                      <td>{p.title || p.original_filename}</td>
+                      <td>{p.page_count}</td>
+                      <td><StatusBadge status={p.status} /></td>
+                      <td>
+                        <span className="badge badge-neutral" title={modeMeaning}>
+                          {mode}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

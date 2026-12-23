@@ -124,6 +124,9 @@ export function DnaView({ papers, initialPaperId }: Props) {
 
                 <div className="small muted">Experimental Setup</div>
                 <p style={{ marginTop: 4 }}>{analysis.dna.experimental_setup || 'Not stated / not extracted.'}</p>
+
+                <div className="small muted">Results Summary</div>
+                <p style={{ marginTop: 4 }}>{analysis.dna.results_summary || 'Not stated / not extracted.'}</p>
               </div>
               <div>
                 <div className="small muted" style={{ marginBottom: 4 }}>Algorithms</div>
@@ -246,27 +249,53 @@ export function DnaView({ papers, initialPaperId }: Props) {
                 <thead>
                   <tr>
                     <th>Dimension</th>
-                    <th>Common</th>
+                    <th>Coverage</th>
+                    <th>Common (All)</th>
                     {comparison.papers.map((p) => (
-                      <th key={p.id}>{p.title || p.original_filename}</th>
+                      <th key={p.id}>
+                        {p.title || p.original_filename}
+                        {comparison.completeness_by_paper?.[String(p.id)] !== undefined && (
+                          <div className="muted small" style={{ fontWeight: 400 }}>
+                            {comparison.completeness_by_paper[String(p.id)]}% complete
+                          </div>
+                        )}
+                      </th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
-                  {comparison.field_diffs.map((d) => (
-                    <tr key={d.field_name}>
-                      <td><strong>{d.field_name.replace(/_/g, ' ')}</strong></td>
-                      <td className="small">{d.common_items.join(', ') || '—'}</td>
-                      {comparison.papers.map((p) => {
-                        const val = d.values_by_paper[String(p.id)];
-                        return (
-                          <td key={p.id} className="small">
-                            {Array.isArray(val) ? val.join(', ') || '—' : val || '—'}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
+                  {comparison.field_diffs.map((d) => {
+                    const partialEntries = Object.entries(d.partial_overlaps || {});
+                    return (
+                      <tr key={d.field_name}>
+                        <td>
+                          <strong>{d.field_name.replace(/_/g, ' ')}</strong>
+                          {d.meaning && (
+                            <div className="muted small" style={{ marginTop: 3 }}>{d.meaning}</div>
+                          )}
+                        </td>
+                        <td className="small">
+                          {d.coverage_count}/{comparison.papers.length}
+                        </td>
+                        <td className="small">
+                          <div>{d.common_items.join(', ') || '—'}</div>
+                          {partialEntries.length > 0 && (
+                            <div className="muted" style={{ marginTop: 4 }}>
+                              Partial: {partialEntries.slice(0, 4).map(([k, ids]) => `${k} (${ids.length})`).join(', ')}
+                            </div>
+                          )}
+                        </td>
+                        {comparison.papers.map((p) => {
+                          const val = d.values_by_paper[String(p.id)];
+                          return (
+                            <td key={p.id} className="small">
+                              {Array.isArray(val) ? val.join(', ') || '—' : val || '—'}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

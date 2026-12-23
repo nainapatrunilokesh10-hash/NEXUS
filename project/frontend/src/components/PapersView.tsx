@@ -156,6 +156,11 @@ export function PapersView({ papers, onRefresh, onOpenDna }: Props) {
               {uploadSummary.results.map((r, i) => (
                 <li key={i} className="small">
                   <strong>{r.filename}</strong>: {r.outcome} — {r.message}
+                  {r.auto_analysis_completed && (
+                    <span className="muted">
+                      {' '}· Auto-analyzed &amp; compared against {r.auto_compared_count ?? 0} existing paper(s).
+                    </span>
+                  )}
                 </li>
               ))}
             </ul>

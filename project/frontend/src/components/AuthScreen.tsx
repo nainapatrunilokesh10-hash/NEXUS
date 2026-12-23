@@ -40,46 +40,25 @@ export function AuthScreen({ onAuthenticated }: Props) {
 
   return (
     <div className="auth-wrapper">
-      <div className="auth-card">
-        <div className="brand" style={{ borderBottom: 'none', padding: 0, marginBottom: 18 }}>
-          <div className="brand-mark">N</div>
-          <div className="brand-text">
-            <h1>NEXUS</h1>
-            <span>Research Intelligence Platform</span>
+      <div className="auth-layout">
+        <div className="auth-showcase">
+          <div className="auth-brand">
+            <div className="brand-mark">N</div>
+            <strong>NEXUS</strong>
           </div>
+          <div className="eyebrow">Research Intelligence</div>
+          <h1>Your evidence-backed research workspace.</h1>
+          <p>Upload papers, map research DNA, compare findings, and discover opportunities in one organized platform.</p>
         </div>
-
-        <p className="muted small" style={{ marginTop: 0, marginBottom: 18 }}>
-          Transform multiple research PDFs into structured Research DNA, evidence-backed
-          comparisons, knowledge graphs, and corpus-scoped opportunities.
-        </p>
-
-        {error && <div className="alert alert-error">{error}</div>}
-
-        <div className="row" style={{ marginBottom: 16 }}>
-          <button
-            type="button"
-            className={`btn btn-sm ${mode === 'login' ? 'btn-primary' : ''}`}
-            onClick={() => {
-              setMode('login');
-              setError(null);
-            }}
-          >
-            Sign In
-          </button>
-          <button
-            type="button"
-            className={`btn btn-sm ${mode === 'register' ? 'btn-primary' : ''}`}
-            onClick={() => {
-              setMode('register');
-              setError(null);
-            }}
-          >
-            Create Account
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit}>
+        <div className="auth-card">
+          <h2>{mode === 'login' ? 'Welcome back' : 'Create your workspace'}</h2>
+          <p className="auth-subtitle">{mode === 'login' ? 'Sign in to continue your research.' : 'Start organizing your research papers.'}</p>
+          {error && <div className="alert alert-error">{error}</div>}
+          <div className="auth-tabs">
+            <button type="button" className={mode === 'login' ? 'active' : ''} onClick={() => { setMode('login'); setError(null); }}>Sign In</button>
+            <button type="button" className={mode === 'register' ? 'active' : ''} onClick={() => { setMode('register'); setError(null); }}>Create Account</button>
+          </div>
+          <form onSubmit={handleSubmit}>
           {mode === 'register' && (
             <>
               <div className="field">
@@ -133,6 +112,7 @@ export function AuthScreen({ onAuthenticated }: Props) {
             {loading ? 'Please wait...' : mode === 'login' ? 'Sign In' : 'Create Account'}
           </button>
         </form>
+      </div>
       </div>
     </div>
   );

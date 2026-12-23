@@ -10,8 +10,11 @@ from app.core.exceptions import ValidationFailureError
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.comparison import (
+    AutoCompareResponse,
     CrossPaperComparisonResponse,
     EmbeddingRunResponse,
+    IntegrationStatusResponse,
+    LatestPapersCompareResponse,
     SemanticSearchResponse,
     SimilarityMatrixResponse,
     TopicCluster,
@@ -20,6 +23,12 @@ from app.services.comparison_service import build_cross_paper_comparison
 from app.services.embedding_service import (
     compute_and_store_embeddings,
     semantic_search_sections,
+)
+from app.services.external_research_service import (
+    MAX_ALLOWED_RECENT_DAYS,
+    auto_compare_with_existing,
+    compare_with_latest_papers,
+    get_integration_status,
 )
 
 router = APIRouter(tags=["Embeddings & Cross-Paper Comparison"])
@@ -119,4 +128,60 @@ def search_research(
         backend=backend,
         total_hits=len(hits),
         results=hits,
+    )
+
+
+@router.get(
+    "/analysis/integrations",
+    response_model=IntegrationStatusResponse,
+    summary="Inspect Gemini, SciSpace, and auto-comparison integration status",
+)
+def integration_status(
+    current_user: User = Depends(get_current_user),
+) -> IntegrationStatusResponse:
+    """Return non-secret availability flags for automatic comparison and latest-paper discovery."""
+    _ = current_user
+    return get_integration_status()
+
+
+@router.post(
+    "/papers/{paper_id}/auto-compare",
+    response_model=AutoCompareResponse,
+    summary="Automatically compare an uploaded PDF against existing library papers",
+)
+def auto_compare_paper(
+    paper_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> AutoCompareResponse:
+    """Run comprehensive 12-aspect comparison against all existing user papers using Gemini or fallback."""
+    return auto_compare_with_existing(db, current_user.id, paper_id)
+
+
+@router.post(
+    "/papers/{paper_id}/compare-latest",
+    response_model=LatestPapersCompareResponse,
+    summary="Compare an uploaded PDF against the latest papers published within 2 months (<= 60 days)",
+)
+def compare_paper_with_latest(
+    paper_id: int,
+    max_days: int = Query(
+        default=MAX_ALLOWED_RECENT_DAYS,
+        ge=1,
+        le=MAX_ALLOWED_RECENT_DAYS,
+        description="Recency window in days (hard-capped at 60 days / 2 months).",
+    ),
+    limit: int = Query(default=5, ge=1, le=10, description="Maximum recent papers to compare."),
+    query: str | None = Query(default=None, max_length=220, description="Optional custom search query."),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> LatestPapersCompareResponse:
+    """Fetch recent papers via SciSpace (or fallback) within <= 2 months and compare all 12 aspects."""
+    return compare_with_latest_papers(
+        db=db,
+        user_id=current_user.id,
+        target_paper_id=paper_id,
+        max_days=max_days,
+        limit=limit,
+        custom_query=query,
     )

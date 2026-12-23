@@ -110,8 +110,10 @@ class DNACompareFieldDiff(BaseModel):
 
     field_name: str
     field_type: str  # "list" | "text"
+    meaning: str = ""
     values_by_paper: Dict[str, List[str] | str | None]
     common_items: List[str] = Field(default_factory=list)
+    partial_overlaps: Dict[str, List[int]] = Field(default_factory=dict)
     unique_by_paper: Dict[str, List[str]] = Field(default_factory=dict)
     coverage_count: int
     missing_paper_ids: List[int] = Field(default_factory=list)
@@ -127,5 +129,8 @@ class DNACompareResponse(BaseModel):
     shared_methodologies: List[str]
     shared_topics: List[str]
     field_diffs: List[DNACompareFieldDiff]
+    omitted_empty_fields: List[str] = Field(default_factory=list)
+    completeness_by_paper: Dict[str, float] = Field(default_factory=dict)
+    completeness_formula: str = "Covered canonical aspects out of 12 × 100."
     epistemic_type: EpistemicType = EpistemicType.CROSS_PAPER_PATTERN
     note: str

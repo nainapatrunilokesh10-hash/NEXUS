@@ -89,6 +89,9 @@ export interface BatchUploadResponse {
     status: string | null;
     page_count: number | null;
     section_count: number | null;
+    auto_analysis_completed?: boolean;
+    auto_compared_count?: number;
+    auto_compare_summary?: string | null;
   }>;
 }
 
@@ -153,14 +156,134 @@ export interface DNACompareResponse {
   field_diffs: Array<{
     field_name: string;
     field_type: string;
+    meaning?: string;
     values_by_paper: Record<string, string[] | string | null>;
     common_items: string[];
+    partial_overlaps?: Record<string, number[]>;
     unique_by_paper: Record<string, string[]>;
     coverage_count: number;
     missing_paper_ids: number[];
   }>;
+  omitted_empty_fields?: string[];
+  completeness_by_paper?: Record<string, number>;
+  completeness_formula?: string;
   epistemic_type: EpistemicType;
   note: string;
+}
+
+export interface AspectCoverageItem {
+  aspect: string;
+  label: string;
+  covered_count: number;
+  total_papers: number;
+  coverage_pct: number;
+  meaning?: string;
+  missing_paper_ids: number[];
+}
+
+export interface IntegrationStatusResponse {
+  gemini_configured: boolean;
+  gemini_model: string;
+  scispace_configured: boolean;
+  external_fallback_enabled: boolean;
+  auto_compare_on_upload: boolean;
+  max_recent_window_days: number;
+}
+
+export interface ExternalPaperCandidate {
+  paper_id: string;
+  title: string;
+  authors: string[];
+  published_date: string;
+  days_old: number;
+  source: string;
+  abstract: string | null;
+  url: string | null;
+  venue: string | null;
+  methodologies: string[];
+  algorithms: string[];
+  datasets: string[];
+  evaluation_metrics: string[];
+  key_findings: string[];
+  limitations: string[];
+  relevance_score: number;
+}
+
+export interface AspectComparisonRow {
+  aspect: string;
+  label: string;
+  meaning?: string;
+  target_value: string;
+  compared_summary: string;
+  overlap_notes: string;
+  gap_or_delta: string;
+  reason?: string;
+  overlap_pct?: number | null;
+  overlap_formula?: string;
+}
+
+export interface AutoCompareResponse {
+  target_paper_id: number;
+  target_paper_title: string;
+  existing_papers_count: number;
+  synthesis_mode: string;
+  overall_summary: string;
+  valid_aspects_compared?: number;
+  omitted_null_aspects?: string[];
+  overall_overlap_pct?: number | null;
+  overall_overlap_formula?: string;
+  similarity_highlights: Array<{
+    source_paper_id: number;
+    target_paper_id: number;
+    source_title: string;
+    target_title: string;
+    similarity_score: number;
+    shared_entities: string[];
+    relationship_type: string;
+  }>;
+  aspect_comparisons: AspectComparisonRow[];
+  shared_strengths: string[];
+  key_differences: string[];
+  missing_aspects_in_target: string[];
+  conflict_candidates: Array<{
+    shared_context: string;
+    paper_a_id: number;
+    paper_a_title: string;
+    paper_a_claim: string;
+    paper_b_id: number;
+    paper_b_title: string;
+    paper_b_claim: string;
+    rationale: string;
+    confidence: string;
+    epistemic_type: EpistemicType;
+  }>;
+  epistemic_type: EpistemicType;
+  notes: string;
+}
+
+export interface LatestPapersCompareResponse {
+  target_paper_id: number;
+  target_paper_title: string;
+  search_query: string;
+  window_start: string;
+  window_end: string;
+  max_days: number;
+  discovery_source: string;
+  synthesis_mode: string;
+  latest_papers_found: number;
+  valid_aspects_compared?: number;
+  omitted_null_aspects?: string[];
+  overall_overlap_pct?: number | null;
+  overall_overlap_formula?: string;
+  latest_papers: ExternalPaperCandidate[];
+  overall_summary: string;
+  aspect_comparisons: AspectComparisonRow[];
+  novelty_assessment: string;
+  advancements_in_latest: string[];
+  recommended_followups: string[];
+  missing_aspects_in_target: string[];
+  epistemic_type: EpistemicType;
+  notes: string;
 }
 
 export interface EntityFrequencyItem {
@@ -183,9 +306,16 @@ export interface CrossPaperComparisonResponse {
     datasets: string[];
     evaluation_metrics: string[];
     topics: string[];
+    research_problem?: string | null;
     research_objective: string | null;
+    methodology?: string | null;
+    experimental_setup?: string | null;
+    results_summary?: string | null;
     key_findings: string[];
     limitations: string[];
+    future_directions?: string[];
+    missing_fields?: string[];
+    completeness_score?: number;
   }>;
   methodology_frequency: EntityFrequencyItem[];
   dataset_frequency: EntityFrequencyItem[];
@@ -211,6 +341,7 @@ export interface CrossPaperComparisonResponse {
     confidence: string;
     epistemic_type: EpistemicType;
   }>;
+  aspect_coverage?: AspectCoverageItem[];
   similarity_matrix: {
     paper_ids: number[];
     paper_titles: string[];

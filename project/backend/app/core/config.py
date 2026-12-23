@@ -60,10 +60,28 @@ class Settings(BaseSettings):
     LLM_BASE_URL: str = ""
     LLM_TIMEOUT_SECONDS: int = 60
 
+    # Optional dedicated Gemini & SciSpace API integrations for automatic & latest-paper comparison
+    GEMINI_API_KEY: str = ""
+    GEMINI_MODEL: str = "gemini-2.0-flash"
+    GEMINI_BASE_URL: str = "https://generativelanguage.googleapis.com/v1beta"
+    SCISPACE_API_KEY: str = ""
+    SCISPACE_API_BASE_URL: str = "https://api.scispace.com/v1"
+    SCISPACE_TIMEOUT_SECONDS: int = 25
+    ENABLE_EXTERNAL_FALLBACK_APIS: bool = True
+    AUTO_COMPARE_ON_UPLOAD: bool = True
+    RECENT_PAPERS_WINDOW_DAYS: int = 60
+
     # Optional analysis settings
     ENABLE_OCR_FALLBACK: bool = True
     MIN_TEXT_CHARS_PER_PAGE: int = 40
     EMBEDDING_MODEL: str = "all-MiniLM-L6-v2"
+
+    @field_validator("RECENT_PAPERS_WINDOW_DAYS")
+    @classmethod
+    def validate_recent_window(cls, value: int) -> int:
+        if value < 1 or value > 60:
+            raise ValueError("RECENT_PAPERS_WINDOW_DAYS must be between 1 and 60 (maximum 2 months).")
+        return value
 
     @field_validator("MAX_UPLOAD_SIZE_MB")
     @classmethod
@@ -129,6 +147,25 @@ class Settings(BaseSettings):
     def llm_configured(self) -> bool:
         """True only when an external LLM provider and API key are configured."""
         return self.LLM_PROVIDER.lower() not in ("", "none") and bool(self.LLM_API_KEY.strip())
+
+    @property
+    def resolved_gemini_api_key(self) -> str:
+        """Return dedicated GEMINI_API_KEY, falling back to LLM_API_KEY when LLM_PROVIDER=gemini."""
+        if self.GEMINI_API_KEY.strip():
+            return self.GEMINI_API_KEY.strip()
+        if self.LLM_PROVIDER.strip().lower() == "gemini" and self.LLM_API_KEY.strip():
+            return self.LLM_API_KEY.strip()
+        return ""
+
+    @property
+    def gemini_configured(self) -> bool:
+        """True when a Gemini API key is available."""
+        return bool(self.resolved_gemini_api_key)
+
+    @property
+    def scispace_configured(self) -> bool:
+        """True when a SciSpace API key is configured."""
+        return bool(self.SCISPACE_API_KEY.strip())
 
     @property
     def is_sqlite(self) -> bool:

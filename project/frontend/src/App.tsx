@@ -8,13 +8,15 @@ import { EvidenceView } from './components/EvidenceView';
 import { GraphView } from './components/GraphView';
 import { OpportunitiesView } from './components/OpportunitiesView';
 import { PapersView } from './components/PapersView';
+import { PdfGeneratorView } from './components/PdfGeneratorView';
 import type { PaperSummary, UserResponse } from './types';
 
-type Tab = 'dashboard' | 'papers' | 'dna' | 'comparison' | 'graph' | 'evidence' | 'opportunities';
+type Tab = 'dashboard' | 'papers' | 'pdf-generator' | 'dna' | 'comparison' | 'graph' | 'evidence' | 'opportunities';
 
 const NAV_ITEMS: Array<{ id: Tab; label: string }> = [
-  { id: 'dashboard', label: 'Dashboard' },
+  { id: 'dashboard', label: 'Overview' },
   { id: 'papers', label: 'Paper Library' },
+  { id: 'pdf-generator', label: 'PDF Generator' },
   { id: 'dna', label: 'Research DNA' },
   { id: 'comparison', label: 'Comparison Studio' },
   { id: 'graph', label: 'Knowledge Graph' },
@@ -22,12 +24,35 @@ const NAV_ITEMS: Array<{ id: Tab; label: string }> = [
   { id: 'opportunities', label: 'Opportunities' },
 ];
 
+const NAV_ICONS: Record<Tab, string> = {
+  dashboard: '⌂',
+  papers: '▣',
+  'pdf-generator': '▤',
+  dna: '✧',
+  comparison: '▦',
+  graph: '◎',
+  evidence: '❝',
+  opportunities: '◇',
+};
+
+const TAB_LABELS: Record<Tab, string> = {
+  dashboard: 'Overview',
+  papers: 'Paper Library',
+  'pdf-generator': 'PDF Generator',
+  dna: 'Research DNA',
+  comparison: 'Comparison Studio',
+  graph: 'Knowledge Graph',
+  evidence: 'Evidence & Q&A',
+  opportunities: 'Opportunities',
+};
+
 export function App() {
   const [user, setUser] = useState<UserResponse | null>(null);
   const [booting, setBooting] = useState(true);
   const [tab, setTab] = useState<Tab>('dashboard');
   const [papers, setPapers] = useState<PaperSummary[]>([]);
   const [dnaPaperId, setDnaPaperId] = useState<number | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
 
   async function refreshPapers() {
     const res = await api.listPapers();
@@ -79,61 +104,105 @@ export function App() {
 
   return (
     <div className="app-shell">
-      <aside className="sidebar">
-        <div className="brand">
+      <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
+        <button className="brand" type="button" onClick={() => setTab('dashboard')}>
           <div className="brand-mark">N</div>
           <div className="brand-text">
-            <h1>NEXUS</h1>
-            <span>Research Intelligence</span>
+            <span>NEXUS</span>
+            <small>Research Intelligence</small>
           </div>
+        </button>
+
+        <div className="workspace-switch">
+          <span className="workspace-avatar">NX</span>
+          <span className="workspace-copy">
+            <strong>My Workspace</strong>
+            <small>Research intelligence</small>
+          </span>
+          <span className="chevron">⌄</span>
         </div>
 
+        <div className="nav-label">WORKSPACE</div>
         <nav className="nav-list">
           {NAV_ITEMS.map((item) => (
             <button
               key={item.id}
               className={`nav-btn ${tab === item.id ? 'active' : ''}`}
-              onClick={() => setTab(item.id)}
+              onClick={() => {
+                setTab(item.id);
+                setSidebarOpen(false);
+              }}
             >
-              {item.label}
+              <span className="nav-icon">{NAV_ICONS[item.id]}</span>
+              <span>{item.label}</span>
+              {item.id === 'evidence' && <span className="nav-tag">AI</span>}
             </button>
           ))}
         </nav>
 
         <div className="sidebar-footer">
-          <div className="user-pill">
-            <strong>{user.full_name}</strong>
-            {user.email}
+          <div className="workspace-note">
+            <strong>Research without limits</strong>
+            <p>Keep papers, evidence and findings in one workspace.</p>
           </div>
-          <button className="btn btn-sm" onClick={handleLogout}>
-            Sign Out
-          </button>
+          <div className="profile-row">
+            <div className="profile-avatar">{user.full_name.charAt(0).toUpperCase() || 'U'}</div>
+            <div className="user-pill">
+              <strong>{user.full_name}</strong>
+              <small>{user.email}</small>
+            </div>
+            <button className="more" onClick={handleLogout} title="Sign out">Sign out</button>
+          </div>
         </div>
       </aside>
 
-      <main className="main-content">
-        {tab === 'dashboard' && (
-          <DashboardView
-            papers={papers}
-            onRefreshPapers={refreshPapers}
-            onNavigate={(next) => setTab(next as Tab)}
-          />
-        )}
-        {tab === 'papers' && (
-          <PapersView
-            papers={papers}
-            onRefresh={refreshPapers}
-            onOpenDna={(id) => {
-              setDnaPaperId(id);
-              setTab('dna');
-            }}
-          />
-        )}
-        {tab === 'dna' && <DnaView papers={papers} initialPaperId={dnaPaperId} />}
-        {tab === 'comparison' && <ComparisonView papers={papers} />}
-        {tab === 'graph' && <GraphView />}
-        {tab === 'evidence' && <EvidenceView papers={papers} />}
-        {tab === 'opportunities' && <OpportunitiesView />}
+      {sidebarOpen && <button className="sidebar-backdrop" aria-label="Close menu" onClick={() => setSidebarOpen(false)} />}
+
+      <main className="main-area">
+        <header className="topbar">
+          <button className="mobile-menu" aria-label="Toggle menu" onClick={() => setSidebarOpen((open) => !open)}>☰</button>
+          <div className="breadcrumbs">
+            <span>NEXUS</span>
+            <span>/</span>
+            <strong>{TAB_LABELS[tab]}</strong>
+          </div>
+          <div className="top-actions">
+            <button className="help-button" type="button" onClick={() => setTab('evidence')}>Help & research</button>
+            <div className="top-avatar">{user.full_name.charAt(0).toUpperCase() || 'U'}</div>
+          </div>
+        </header>
+
+        <div className="page-content">
+          {tab === 'dashboard' && (
+            <DashboardView
+              papers={papers}
+              onRefreshPapers={refreshPapers}
+              onNavigate={(next) => setTab(next as Tab)}
+            />
+          )}
+          {tab === 'papers' && (
+            <PapersView
+              papers={papers}
+              onRefresh={refreshPapers}
+              onOpenDna={(id) => {
+                setDnaPaperId(id);
+                setTab('dna');
+              }}
+            />
+          )}
+          {tab === 'pdf-generator' && (
+            <PdfGeneratorView
+              onPaperAdded={refreshPapers}
+              onNavigatePapers={() => setTab('papers')}
+            />
+          )}
+          {tab === 'dna' && <DnaView papers={papers} initialPaperId={dnaPaperId} />}
+          {tab === 'comparison' && <ComparisonView papers={papers} />}
+          {tab === 'graph' && <GraphView />}
+          {tab === 'evidence' && <EvidenceView papers={papers} />}
+          {tab === 'opportunities' && <OpportunitiesView />}
+        </div>
+        <footer className="footer">NEXUS <span>•</span> Research intelligence, organized.</footer>
       </main>
     </div>
   );
