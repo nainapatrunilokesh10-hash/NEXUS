@@ -21,7 +21,7 @@ import type {
 } from './types';
 
 const TOKEN_KEY = 'nexus_access_token';
-const API_BASE = '/api/v1';
+const API_BASE = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1').replace(/\/+$/, '');
 
 export function getStoredToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
