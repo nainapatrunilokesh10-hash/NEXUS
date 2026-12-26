@@ -21,7 +21,18 @@ import type {
 } from './types';
 
 const TOKEN_KEY = 'nexus_access_token';
-const API_BASE = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1').replace(/\/+$/, '');
+const RAW_API_BASE = (
+  (import.meta.env.VITE_API_URL as string | undefined) ||
+  (import.meta.env.VITE_API_BASE_URL as string | undefined) ||
+  ''
+)
+  .trim()
+  .replace(/\/+$/, '');
+const API_BASE = RAW_API_BASE
+  ? RAW_API_BASE.endsWith('/api/v1')
+    ? RAW_API_BASE
+    : `${RAW_API_BASE}/api/v1`
+  : '/api/v1';
 
 export function getStoredToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
@@ -76,7 +87,7 @@ async function request<T>(
   if (!res.ok) {
     const errPayload = (data as { error?: { code?: string; message?: string } } | null)?.error;
     throw new ApiError(
-      errPayload?.message || `Request failed with status ${res.status}.`,
+      errPayload?.message || `Request to ${API_BASE}${path} failed with status ${res.status}.`,
       res.status,
       errPayload?.code || `http_${res.status}`,
     );
